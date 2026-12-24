@@ -1,6 +1,6 @@
 import { createClient } from '@/utils/supabase/server'
+import { createAdminClient } from '@/utils/supabase/admin'
 import { NextResponse } from 'next/server'
-import { transferAnonymousToUser } from '@/lib/rate-limit';
 import { getSafeRedirectPath } from '@/lib/safe-redirect';
 
 export async function GET(request: Request) {
@@ -10,57 +10,24 @@ export async function GET(request: Request) {
 
   if (code) {
     const supabase = await createClient()
-    const { data, error } = await supabase.auth.exchangeCodeForSession(code)
-    
-    if (!error && data.session?.user) {
-      console.log('[Auth Callback] OAuth successful for user:', data.session.user.email);
-      
-      // Create or update user profile
-      // First check if user already exists
-      const { data: existingUser } = await supabase
-        .from('users')
-        .select('id, subscription_tier')
-        .eq('id', data.session.user.id)
-        .single();
+    const { error } = await supabase.auth.exchangeCodeForSession(code)
+    const { data: { user } } = error
+      ? { data: { user: null } }
+      : await supabase.auth.getUser()
 
-      // Only create/update if user doesn't exist, or update email without touching subscription
-      if (!existingUser) {
-        // New user - set default free tier
-        const { error: profileError } = await supabase
+    if (user) {
+      // Only id and email are sent: a new row gets the default subscription
+      // values and an existing row keeps its own.
+      try {
+        const { error: profileError } = await createAdminClient()
           .from('users')
-          .insert({
-            id: data.session.user.id,
-            email: data.session.user.email,
-            subscription_tier: 'free'
-          });
-
-        if (profileError) {
-          console.error('[Auth Callback] Profile creation error:', profileError);
-        } else {
-          console.log('[Auth Callback] New user profile created successfully');
-        }
-      } else {
-        // Existing user - only update email if changed, preserve subscription
-        const { error: profileError } = await supabase
-          .from('users')
-          .update({
-            email: data.session.user.email
-          })
-          .eq('id', data.session.user.id);
+          .upsert({ id: user.id, email: user.email }, { onConflict: 'id' });
 
         if (profileError) {
           console.error('[Auth Callback] Profile update error:', profileError);
-        } else {
-          console.log('[Auth Callback] Existing user email updated, subscription preserved');
         }
-      }
-
-      // Transfer anonymous usage to user account
-      try {
-        await transferAnonymousToUser(data.session.user.id);
-        console.log('[Auth Callback] Anonymous usage transferred successfully');
-      } catch (transferError) {
-        console.error('[Auth Callback] Failed to transfer anonymous usage:', transferError);
+      } catch (profileError) {
+        console.error('[Auth Callback] Profile update error:', profileError);
       }
 
       // Success - redirect to app

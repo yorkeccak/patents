@@ -20,7 +20,6 @@ export interface UseRateLimitReturn extends Partial<RateLimitResult> {
   userId?: string;
   refresh: () => Promise<void>;
   increment: () => Promise<RateLimitResult | null>;
-  transferAnonymousUsage: () => Promise<void>;
 }
 
 const fetchRateLimit = async () => {
@@ -159,19 +158,6 @@ export function useRateLimit(): UseRateLimitReturn {
     return null;
   };
 
-  const transferAnonymousUsage = async (): Promise<void> => {
-    try {
-      const response = await fetch('/api/rate-limit?transfer=true', {
-        method: 'POST',
-      });
-      
-      if (response.ok) {
-        queryClient.invalidateQueries({ queryKey: ['rateLimit'] });
-      }
-    } catch (error) {
-    }
-  };
-
   const refresh = async () => {
     queryClient.invalidateQueries({ queryKey: ['rateLimit'] });
   };
@@ -201,6 +187,5 @@ export function useRateLimit(): UseRateLimitReturn {
     displayText,
     refresh,
     increment,
-    transferAnonymousUsage,
   };
 }
