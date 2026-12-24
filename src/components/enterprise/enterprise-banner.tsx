@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { Building2 } from 'lucide-react';
-import { EnterpriseContactModal } from './enterprise-contact-modal';
+import { EnterpriseContactModal } from './deferred-enterprise-contact-modal';
 
 export function EnterpriseBanner() {
   const [showModal, setShowModal] = useState(false);

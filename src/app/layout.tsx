@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import { MissingKeysDialog } from "@/components/missing-keys-dialog";
 import { OllamaProvider } from "@/lib/ollama-context";
@@ -11,16 +10,6 @@ import { PostHogProvider } from "@/components/posthog-provider";
 import { logEnvironmentStatus } from "@/lib/env-validation";
 import { ProviderSelector } from "@/components/providers/provider-selector";
 import { MigrationBanner } from "@/components/migration-banner";
-
-const geistSans = Geist({
-  variable: "--font-geist-sans",
-  subsets: ["latin"],
-});
-
-const geistMono = Geist_Mono({
-  variable: "--font-geist-mono",
-  subsets: ["latin"],
-});
 
 const baseUrl = process.env.NEXT_PUBLIC_APP_URL || "https://patents.valyu.ai";
 
@@ -158,9 +147,7 @@ export default function RootLayout({
           dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
         />
       </head>
-      <body
-        className={`${geistSans.variable} ${geistMono.variable} antialiased overflow-x-hidden`}
-      >
+      <body className="antialiased overflow-x-hidden">
         <ThemeProvider
           attribute="class"
           forcedTheme="dark"

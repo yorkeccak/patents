@@ -2,21 +2,28 @@
 
 import { useEffect } from 'react';
 import { useAuthStore } from '@/lib/stores/use-auth-store';
-import posthog from 'posthog-js';
+import { getPostHog, whenPostHogReady } from '@/lib/posthog';
 
 export function PostHogProvider({ children }: { children: React.ReactNode }) {
   const user = useAuthStore((state) => state.user);
 
   useEffect(() => {
-    if (user) {
-      // Identify user when logged in
-      posthog.identify(user.id, {
-        email: user.email,
-      });
-    } else {
-      // Reset when logged out
-      posthog.reset();
-    }
+    let current = true;
+    whenPostHogReady((posthog) => {
+      if (!current) return; // The user changed before PostHog was ready
+      if (user) {
+        // Identify user when logged in
+        posthog.identify(user.id, {
+          email: user.email,
+        });
+      } else {
+        // Reset when logged out
+        posthog.reset();
+      }
+    });
+    return () => {
+      current = false;
+    };
   }, [user]);
 
   // Pause session replay while the tab is hidden. rrweb keeps buffering DOM
@@ -28,12 +35,12 @@ export function PostHogProvider({ children }: { children: React.ReactNode }) {
     const onVisibilityChange = () => {
       try {
         if (document.hidden) {
-          posthog.stopSessionRecording();
+          getPostHog()?.stopSessionRecording();
         } else {
-          posthog.startSessionRecording();
+          getPostHog()?.startSessionRecording();
         }
       } catch {
-        // posthog may not be initialized yet; ignore
+        // ignore
       }
     };
     document.addEventListener('visibilitychange', onVisibilityChange);

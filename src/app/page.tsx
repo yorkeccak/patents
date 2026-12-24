@@ -22,12 +22,23 @@ import { Sidebar } from '@/components/sidebar';
 import { SignupPrompt } from '@/components/signup-prompt';
 import { EnterpriseBanner } from '@/components/enterprise/enterprise-banner';
 
-function HomeContent() {
-  const { user, loading } = useAuthStore();
+const NO_PARAMS = new URLSearchParams();
+
+// Reads the URL on its own so the rest of the page can be prerendered
+function UrlParams({ onChange }: { onChange: (params: URLSearchParams) => void }) {
+  const searchParams = useSearchParams();
+  useEffect(() => {
+    onChange(new URLSearchParams(searchParams.toString()));
+  }, [searchParams, onChange]);
+  return null;
+}
+
+function HomeContent({ searchParams }: { searchParams: URLSearchParams }) {
+  const user = useAuthStore((state) => state.user);
+  const authReady = useAuthStore((state) => state.initialized);
   const queryClient = useQueryClient();
   const { allowed, remaining, resetTime, increment } = useRateLimit();
   const router = useRouter();
-  const searchParams = useSearchParams();
   const [hasMessages, setHasMessages] = useState(false);
   const [isHoveringTitle, setIsHoveringTitle] = useState(false);
   const [autoTiltTriggered, setAutoTiltTriggered] = useState(false);
@@ -144,14 +155,14 @@ function HomeContent() {
       router.replace('/'); // Remove checkout params from URL
     }
 
-    // Auto-hide notifications after 5 seconds
-    if (notification) {
-      const timer = setTimeout(() => {
-        setNotification(null);
-      }, 5000);
-      return () => clearTimeout(timer);
-    }
-  }, [searchParams, router, notification, user]);
+  }, [searchParams, router, user]);
+
+  // Auto-hide notifications after 5 seconds
+  useEffect(() => {
+    if (!notification) return;
+    const timer = setTimeout(() => setNotification(null), 5000);
+    return () => clearTimeout(timer);
+  }, [notification]);
 
   // Detect mobile device for touch interactions
   useEffect(() => {
@@ -236,14 +247,6 @@ function HomeContent() {
     queryClient.invalidateQueries({ queryKey: ['sessions'] });
   }, [queryClient, updateUrlWithSession]);
 
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center min-h-screen bg-background">
-        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-foreground"></div>
-      </div>
-    );
-  }
-
   return (
     <div className='min-h-screen bg-background flex'>
       {/* Enterprise Banner */}
@@ -275,12 +278,14 @@ function HomeContent() {
       </AnimatePresence>
 
       {/* Sidebar */}
-      <Sidebar
-        currentSessionId={currentSessionId}
-        onSessionSelect={handleSessionSelect}
-        onNewChat={handleNewChat}
-        hasMessages={hasMessages}
-      />
+      {authReady && (
+        <Sidebar
+          currentSessionId={currentSessionId}
+          onSessionSelect={handleSessionSelect}
+          onNewChat={handleNewChat}
+          hasMessages={hasMessages}
+        />
+      )}
 
       {/* Main Content Area */}
       <div className="flex-1 flex flex-col pt-0">
@@ -289,14 +294,14 @@ function HomeContent() {
             {!hasMessages && (
               <motion.div 
                 className="text-center pt-12 sm:pt-16 pb-6 sm:pb-4 px-4 sm:px-0"
-                initial={{ opacity: 0, y: 20 }}
+                initial={false}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -20, transition: { duration: 0.3 } }}
                 transition={{ duration: 0.6, ease: "easeOut" }}
               >
               <motion.div 
                 className="relative mb-10 inline-block"
-                initial={{ opacity: 0, y: 20 }}
+                initial={false}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ delay: 0.1, duration: 0.6, ease: "easeOut" }}
                 onHoverStart={() => {
@@ -370,7 +375,7 @@ function HomeContent() {
               </motion.div>
               <motion.p
                 className="text-muted-foreground text-xs sm:text-sm max-w-2xl mx-auto leading-relaxed"
-                initial={{ opacity: 0, y: 20 }}
+                initial={false}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ delay: 0.2, duration: 0.6, ease: "easeOut" }}
               >
@@ -388,22 +393,21 @@ function HomeContent() {
           animate={{ opacity: 1 }}
           transition={{ delay: 0.3, duration: 0.5 }}
         >
-          <Suspense fallback={<div className="text-center py-8">Loading...</div>}>
-            <ChatInterface 
-              key={chatKey}
-              sessionId={currentSessionId}
-              onMessagesChange={handleMessagesChange} 
-              onRateLimitError={handleRateLimitError}
-              onSessionCreated={handleSessionCreated}
-              onNewChat={handleNewChat}
-              rateLimitProps={{
-                allowed,
-                remaining,
-                resetTime,
-                increment
-              }}
-            />
-          </Suspense>
+          <ChatInterface
+            key={chatKey}
+            searchParams={searchParams}
+            sessionId={authReady ? currentSessionId : undefined}
+            onMessagesChange={handleMessagesChange}
+            onRateLimitError={handleRateLimitError}
+            onSessionCreated={handleSessionCreated}
+            onNewChat={handleNewChat}
+            rateLimitProps={{
+              allowed,
+              remaining,
+              resetTime,
+              increment
+            }}
+          />
         </motion.div>
         
         <BottomBar />
@@ -440,13 +444,14 @@ function HomeContent() {
 }
 
 export default function Home() {
+  const [searchParams, setSearchParams] = useState(NO_PARAMS);
+
   return (
-    <Suspense fallback={
-      <div className="flex items-center justify-center min-h-screen bg-background">
-        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-foreground"></div>
-      </div>
-    }>
-      <HomeContent />
-    </Suspense>
+    <>
+      <Suspense fallback={null}>
+        <UrlParams onChange={setSearchParams} />
+      </Suspense>
+      <HomeContent searchParams={searchParams} />
+    </>
   );
 }

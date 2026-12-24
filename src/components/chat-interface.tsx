@@ -41,7 +41,6 @@ import {
 } from "react";
 import dynamic from "next/dynamic";
 import Image from "next/image";
-import { useSearchParams } from "next/navigation";
 import {
   RotateCcw,
   Square,
@@ -67,12 +66,14 @@ import {
   BarChart3,
   Check,
 } from "lucide-react";
-import { Streamdown } from "streamdown";
-import "katex/dist/katex.min.css";
-import katex from "katex";
-import { PatentChart } from "@/components/financial-chart";
+import {
+  CitationTextRenderer,
+  Markdown,
+  MathBlock,
+  PatentChart,
+  preloadMarkdown,
+} from "@/components/deferred-content";
 import { CSVPreview } from "@/components/csv-preview";
-import { CitationTextRenderer } from "@/components/citation-text-renderer";
 import { CitationMap } from "@/lib/citation-utils";
 import { CsvRenderer } from "@/components/csv-renderer";
 import { Favicon } from "@/components/favicon";
@@ -197,9 +198,9 @@ const TimelineStep = memo(({
         <div className="mt-1.5 ml-6 mr-2 animate-in fade-in duration-150">
           {children || (
             <div className="text-sm leading-relaxed text-foreground bg-muted/50 rounded-lg px-3 py-2.5 border-l-2 border-border">
-              <Streamdown className="size-full [&>*:first-child]:mt-0 [&>*:last-child]:mb-0">
+              <Markdown className="size-full [&>*:first-child]:mt-0 [&>*:last-child]:mb-0">
                 {part.text || ''}
-              </Streamdown>
+              </Markdown>
             </div>
           )}
         </div>
@@ -605,16 +606,7 @@ const MemoizedMarkdown = memo(function MemoizedMarkdown({
       const content = typeof children === "string" ? children : children?.toString() || "";
       // Check if this is a math block
       if (className === "language-math" || className === "math") {
-        try {
-          const html = katex.renderToString(content, {
-            displayMode: true,
-            throwOnError: false,
-            strict: false,
-          });
-          return <div dangerouslySetInnerHTML={{ __html: html }} className="katex-display my-4" />;
-        } catch (error) {
-          return <code className="bg-muted px-1 rounded">{content}</code>;
-        }
+        return <MathBlock content={content} />;
       }
       return <code className={className}>{children}</code>;
     },
@@ -633,14 +625,14 @@ const MemoizedMarkdown = memo(function MemoizedMarkdown({
           }
           // Render text segment with Streamdown
           return (
-            <Streamdown
+            <Markdown
               key={idx}
               className="size-full [&>*:first-child]:mt-0 [&>*:last-child]:mb-0"
               isAnimating={isAnimating}
               components={streamdownComponents}
             >
               {segment.content}
-            </Streamdown>
+            </Markdown>
           );
         })}
       </>
@@ -648,13 +640,13 @@ const MemoizedMarkdown = memo(function MemoizedMarkdown({
   }
 
   return (
-    <Streamdown
+    <Markdown
       className="size-full [&>*:first-child]:mt-0 [&>*:last-child]:mb-0"
       isAnimating={isAnimating}
       components={streamdownComponents}
     >
       {text}
-    </Streamdown>
+    </Markdown>
   );
 }, (prevProps, nextProps) => {
   // PERFORMANCE FIX: Only re-render if text actually changes
@@ -1525,6 +1517,7 @@ const SearchResultsCarousel = memo(function SearchResultsCarousel({
 });
 
 export function ChatInterface({
+  searchParams,
   sessionId,
   onMessagesChange,
   onRateLimitError,
@@ -1532,6 +1525,7 @@ export function ChatInterface({
   onNewChat,
   rateLimitProps,
 }: {
+  searchParams: URLSearchParams;
   sessionId?: string;
   onMessagesChange?: (hasMessages: boolean) => void;
   onRateLimitError?: (resetTime: string) => void;
@@ -1571,7 +1565,6 @@ export function ChatInterface({
   // Live reasoning preview - no longer needed as global state
   // Each reasoning component will handle its own preview based on streaming state
 
-  const searchParams = useSearchParams();
   const queryClient = useQueryClient();
   // Rate limit props passed from parent
   const { allowed, remaining, resetTime, increment } = rateLimitProps || {};
@@ -1823,7 +1816,10 @@ export function ChatInterface({
     setIsLoadingSession(true);
     try {
       // Auth via Supabase cookies
-      const response = await fetch(`/api/chat/sessions/${sessionId}`);
+      const [response] = await Promise.all([
+        fetch(`/api/chat/sessions/${sessionId}`),
+        preloadMarkdown(),
+      ]);
 
       if (response.ok) {
         const { messages: sessionMessages } = await response.json();
@@ -1950,6 +1946,12 @@ export function ChatInterface({
       }
     }
   }, [error]); // Remove onRateLimitError from dependencies to prevent infinite loops
+
+  // Fetch the answer renderers as soon as a conversation is on its way
+  const needsRenderers = !!sessionId || messages.length > 0 || input.length > 0;
+  useEffect(() => {
+    if (needsRenderers) preloadMarkdown();
+  }, [needsRenderers]);
 
   // Notify parent component about message state changes
   useEffect(() => {
@@ -2285,6 +2287,8 @@ export function ChatInterface({
 
   const handleSubmit = async (e: React.FormEvent, skipSignupPrompt = false) => {
     e.preventDefault();
+    // The saved session is still being read, so we don't know yet whose chat this is
+    if (!useAuthStore.getState().initialized) return;
     if (input.trim() && status === "ready") {
       // Check current rate limit status immediately before sending
 

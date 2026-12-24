@@ -17,7 +17,7 @@ import {
   InlineCitationQuote,
 } from "@/components/ai/inline-citation";
 import { CitationMap } from "@/lib/citation-utils";
-import { PatentChart } from "@/components/financial-chart";
+import { PatentChart } from "@/components/deferred-content";
 import { CsvRenderer } from "@/components/csv-renderer";
 
 interface CitationTextRendererProps {
