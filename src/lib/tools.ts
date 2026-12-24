@@ -228,7 +228,7 @@ export const healthcareTools = {
       description,
     }, options) => {
       const userId = (options as any)?.experimental_context?.userId;
-      const sessionId = (options as any)?.experimental_context?.sessionId;
+      const ownedSessionId = (options as any)?.experimental_context?.ownedSessionId;
 
       // Calculate metadata based on chart type
       let dateRange = null;
@@ -281,7 +281,7 @@ export const healthcareTools = {
         chartId = randomUUID();
         const insertData: any = {
           id: chartId,
-          session_id: sessionId || null,
+          session_id: ownedSessionId ?? null,
           chart_data: chartData,
         };
 
@@ -387,7 +387,7 @@ export const healthcareTools = {
     }),
     execute: async ({ title, description, headers, rows }, options) => {
       const userId = (options as any)?.experimental_context?.userId;
-      const sessionId = (options as any)?.experimental_context?.sessionId;
+      const ownedSessionId = (options as any)?.experimental_context?.ownedSessionId;
 
       try {
         // Validate that all rows have the same number of columns as headers
@@ -426,7 +426,7 @@ export const healthcareTools = {
 
           const insertData: any = {
             id: csvId,
-            session_id: sessionId || null,
+            session_id: ownedSessionId ?? null,
             title,
             description: description || undefined,
             headers,
