@@ -7,7 +7,7 @@ import { ExternalLink, Copy, Check, Github, Code, Building2 } from 'lucide-react
 import { useState, useEffect, useMemo } from 'react';
 import { track } from '@vercel/analytics';
 import { useAuthStore } from '@/lib/stores/use-auth-store';
-import { EnterpriseContactModal } from '@/components/enterprise/enterprise-contact-modal';
+import { EnterpriseContactModal } from '@/components/enterprise/deferred-enterprise-contact-modal';
 
 interface RateLimitDialogProps {
   open: boolean;

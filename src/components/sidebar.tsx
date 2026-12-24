@@ -23,7 +23,7 @@ import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Button } from '@/components/ui/button';
 import { SettingsModal } from '@/components/user/settings-modal';
-import { EnterpriseContactModal } from '@/components/enterprise/enterprise-contact-modal';
+import { EnterpriseContactModal } from '@/components/enterprise/deferred-enterprise-contact-modal';
 
 interface SidebarProps {
   currentSessionId?: string;

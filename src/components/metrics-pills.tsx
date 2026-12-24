@@ -3,7 +3,12 @@
 import React, { useState } from 'react';
 import { BookOpen, FileText, Clock, DollarSign, Zap } from 'lucide-react';
 import { MessageMetrics, formatTime, formatNumber, formatProcessingTime } from '@/lib/metrics-calculator';
-import { TimeSavedBreakdownDialog } from './time-saved-breakdown-dialog';
+import { deferredComponent } from '@/lib/deferred-component';
+import type { TimeSavedBreakdownDialog as TimeSavedBreakdownDialogType } from './time-saved-breakdown-dialog';
+
+const TimeSavedBreakdownDialog = deferredComponent<React.ComponentProps<typeof TimeSavedBreakdownDialogType>>(() =>
+  import('./time-saved-breakdown-dialog').then((m) => m.TimeSavedBreakdownDialog)
+);
 
 interface MetricsPillsProps {
   metrics: MessageMetrics;
@@ -11,6 +16,12 @@ interface MetricsPillsProps {
 
 export function MetricsPills({ metrics }: MetricsPillsProps) {
   const [showBreakdown, setShowBreakdown] = useState(false);
+  const [everOpened, setEverOpened] = useState(false);
+
+  const openBreakdown = () => {
+    setEverOpened(true);
+    setShowBreakdown(true);
+  };
 
   if (metrics.timeSavedMinutes === 0) {
     return null;
@@ -42,7 +53,7 @@ export function MetricsPills({ metrics }: MetricsPillsProps) {
 
         {/* Time Saved - Clickable - Orange */}
         <button
-          onClick={() => setShowBreakdown(true)}
+          onClick={openBreakdown}
           className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-[11px] sm:text-xs rounded-lg border border-primary/30 bg-primary/10 text-primary hover:bg-primary/15 font-medium transition-all whitespace-nowrap shadow-sm"
           title="Click to see breakdown"
         >
@@ -52,7 +63,7 @@ export function MetricsPills({ metrics }: MetricsPillsProps) {
 
         {/* Cost Saved - Clickable - Green */}
         <button
-          onClick={() => setShowBreakdown(true)}
+          onClick={openBreakdown}
           className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-[11px] sm:text-xs rounded-lg border border-primary/30 bg-primary/10 text-primary hover:bg-primary/15 font-medium transition-all whitespace-nowrap shadow-sm"
           title="Click to see breakdown"
         >
@@ -62,11 +73,13 @@ export function MetricsPills({ metrics }: MetricsPillsProps) {
       </div>
 
       {/* Breakdown Dialog */}
-      <TimeSavedBreakdownDialog
-        metrics={metrics}
-        open={showBreakdown}
-        onOpenChange={setShowBreakdown}
-      />
+      {everOpened && (
+        <TimeSavedBreakdownDialog
+          metrics={metrics}
+          open={showBreakdown}
+          onOpenChange={setShowBreakdown}
+        />
+      )}
     </>
   );
 }
