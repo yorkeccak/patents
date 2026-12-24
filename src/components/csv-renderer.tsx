@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, memo } from 'react';
-import { Streamdown } from 'streamdown';
+import { Markdown } from '@/components/deferred-content';
 import { csvToMarkdownTable, formatCsvForMarkdown, CSVData } from '@/lib/csv-utils';
 
 // Cache for CSV data to prevent re-fetching during streaming
@@ -92,9 +92,9 @@ const CsvRendererComponent = ({ csvId, alt }: { csvId: string; alt?: string }) =
 
   return (
     <div className="my-4 w-full overflow-x-auto scrollbar-hide">
-      <Streamdown className="size-full [&>*:first-child]:mt-0 [&>*:last-child]:mb-0">
+      <Markdown className="size-full [&>*:first-child]:mt-0 [&>*:last-child]:mb-0">
         {markdownTable}
-      </Streamdown>
+      </Markdown>
     </div>
   );
 };

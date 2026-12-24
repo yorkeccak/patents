@@ -5,7 +5,7 @@ import { X, ExternalLink, Building2, Calendar, Scale, FileText, Users, TrendingU
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Separator } from '@/components/ui/separator';
-import { Streamdown } from 'streamdown';
+import { Markdown } from '@/components/deferred-content';
 import { getPatentDisplay, getKindCodeExplanation, type PatentFigure } from '@/lib/patent-utils';
 import { PatentFigures } from '@/components/patent-figures';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
@@ -400,9 +400,9 @@ export const PatentDetailsPanel = memo(function PatentDetailsPanel({ patent, onC
                   Full Document
                 </div>
                 <div className="text-xs text-muted-foreground leading-relaxed prose prose-sm dark:prose-invert max-w-none prose-headings:text-foreground prose-p:text-muted-foreground">
-                  <Streamdown className="size-full [&>*:first-child]:mt-0 [&>*:last-child]:mb-0">
+                  <Markdown className="size-full [&>*:first-child]:mt-0 [&>*:last-child]:mb-0">
                     {patent.content}
-                  </Streamdown>
+                  </Markdown>
                 </div>
               </div>
             </>

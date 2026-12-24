@@ -101,6 +101,8 @@ export function ProviderSelector() {
   };
 
   useEffect(() => {
+    // Local models only exist in development mode, where this selector is shown
+    if (process.env.NEXT_PUBLIC_APP_MODE !== "development") return;
     checkBothProviders();
     const interval = setInterval(checkBothProviders, 30000);
     return () => clearInterval(interval);
