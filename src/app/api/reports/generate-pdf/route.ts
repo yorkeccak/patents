@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import puppeteer, { Browser } from 'puppeteer';
 import { createClient } from '@/utils/supabase/server';
+import * as db from '@/lib/db';
 import { buildPdfHtmlTemplate } from '@/lib/pdf-utils';
 import { cleanPatentText, preprocessMarkdownText } from '@/lib/markdown-utils';
 import { Citation } from '@/lib/citation-utils';
@@ -181,11 +182,7 @@ export async function POST(request: NextRequest) {
     // Fetch CSV data and convert to markdown tables
     const csvMarkdownMap = new Map<string, string>();
     for (const csvId of csvIds) {
-      const { data: csvData, error } = await supabase
-        .from('csvs')
-        .select('*')
-        .eq('id', csvId)
-        .single();
+      const { data: csvData, error } = await db.getCSV(csvId);
 
       if (!error && csvData) {
         // Parse rows if they're stored as JSON string
@@ -347,14 +344,8 @@ async function renderChartAsImage(
 ): Promise<string> {
   console.log('[PDF Generation] Rendering chart:', chartId);
 
-  const supabase = await createClient();
-
   // Fetch chart data
-  const { data: chartData, error } = await supabase
-    .from('charts')
-    .select('chart_data')
-    .eq('id', chartId)
-    .single();
+  const { data: chartData, error } = await db.getChart(chartId);
 
   if (error || !chartData) {
     console.error('[PDF Generation] Chart not found:', chartId);

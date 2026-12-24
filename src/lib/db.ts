@@ -4,6 +4,7 @@
  */
 
 import { createClient as createSupabaseClient } from "@/utils/supabase/server";
+import { createAdminClient } from "@/utils/supabase/admin";
 import { getLocalDb, DEV_USER_ID } from "./local-db/client";
 import { getDevUser, isDevelopmentMode } from "./local-db/local-auth";
 import { eq, desc, and } from "drizzle-orm";
@@ -345,6 +346,35 @@ export async function deleteChatMessages(sessionId: string) {
 // CHART FUNCTIONS
 // ============================================================================
 
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+// Returns the row if it has no owner or belongs to the signed-in user.
+async function getOwnedOrUnownedRow(
+  table: "charts" | "csvs",
+  id: string
+): Promise<{ data: any; error: any }> {
+  const notFound = { data: null, error: { message: "Not found" } };
+  if (!UUID_PATTERN.test(id)) return notFound;
+
+  const { data, error } = await createAdminClient()
+    .from(table)
+    .select("*")
+    .eq("id", id)
+    .maybeSingle();
+  if (error) return { data: null, error };
+  if (!data) return notFound;
+
+  if (data.user_id) {
+    const {
+      data: { user },
+    } = await getUser();
+    if (user?.id !== data.user_id) return notFound;
+  }
+
+  return { data, error: null };
+}
+
 export async function getChart(chartId: string) {
   if (isDevelopmentMode()) {
     const db = getLocalDb();
@@ -354,13 +384,7 @@ export async function getChart(chartId: string) {
     return { data: chart || null, error: null };
   }
 
-  const supabase = await createSupabaseClient();
-  const { data, error } = await supabase
-    .from("charts")
-    .select("*")
-    .eq("id", chartId)
-    .single();
-  return { data, error };
+  return getOwnedOrUnownedRow("charts", chartId);
 }
 
 export async function createChart(chart: {
@@ -382,7 +406,7 @@ export async function createChart(chart: {
     return { error: null };
   }
 
-  const supabase = await createSupabaseClient();
+  const supabase = createAdminClient();
   const { error } = await supabase.from("charts").insert(chart);
   return { error };
 }
@@ -400,13 +424,7 @@ export async function getCSV(csvId: string) {
     return { data: csv || null, error: null };
   }
 
-  const supabase = await createSupabaseClient();
-  const { data, error } = await supabase
-    .from("csvs")
-    .select("*")
-    .eq("id", csvId)
-    .single();
-  return { data, error };
+  return getOwnedOrUnownedRow("csvs", csvId);
 }
 
 export async function createCSV(csv: {
@@ -434,7 +452,7 @@ export async function createCSV(csv: {
     return { error: null };
   }
 
-  const supabase = await createSupabaseClient();
+  const supabase = createAdminClient();
   const { error } = await supabase.from("csvs").insert(csv);
   return { error };
 }
@@ -631,7 +649,7 @@ export async function cleanupExpiredPatents() {
     return { error: null, deletedCount: expiredIds.length };
   }
 
-  const supabase = await createSupabaseClient();
+  const supabase = createAdminClient();
   const { error, count } = await supabase
     .from("patent_cache")
     .delete()
