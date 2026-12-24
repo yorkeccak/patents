@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { getTokenClientId } from '@/lib/valyu-token';
 
 /**
  * Valyu OAuth Session Creation
@@ -13,6 +14,7 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 
 const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL || '';
 const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
+const VALYU_CLIENT_ID = process.env.NEXT_PUBLIC_VALYU_CLIENT_ID || '';
 // Support both VALYU_APP_URL (server) and NEXT_PUBLIC_VALYU_APP_URL (client)
 const VALYU_APP_URL = process.env.VALYU_APP_URL || process.env.NEXT_PUBLIC_VALYU_APP_URL || 'https://platform.valyu.ai';
 
@@ -38,7 +40,7 @@ export async function POST(request: NextRequest) {
     const body = await request.json();
     const { valyu_access_token } = body;
 
-    if (!valyu_access_token) {
+    if (typeof valyu_access_token !== 'string' || !valyu_access_token) {
       return NextResponse.json(
         { error: 'missing_token', error_description: 'valyu_access_token is required' },
         { status: 400 }
@@ -72,6 +74,16 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // Valyu has accepted the token, so its claims can be read. It must have been
+    // issued to this app.
+    if (!VALYU_CLIENT_ID || getTokenClientId(valyu_access_token) !== VALYU_CLIENT_ID) {
+      console.error('[Valyu Session] Token client does not match this app');
+      return NextResponse.json(
+        { error: 'invalid_client', error_description: 'Please sign in again' },
+        { status: 401 }
+      );
+    }
+
     const valyuUser = await userInfoResponse.json();
     console.log('[Valyu Session] Got user info:', {
       sub: valyuUser.sub,
@@ -83,6 +95,13 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(
         { error: 'missing_email', error_description: 'Valyu user does not have an email' },
         { status: 400 }
+      );
+    }
+
+    if (valyuUser.email_verified !== true) {
+      return NextResponse.json(
+        { error: 'email_not_verified', error_description: 'Please verify your email with Valyu, then sign in again' },
+        { status: 403 }
       );
     }
 
