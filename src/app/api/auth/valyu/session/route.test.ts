@@ -14,12 +14,16 @@ const jo = { id: 'jo', email: 'jo@acme.example' };
 
 let accounts: { id: string; email: string }[];
 
-async function signIn() {
+function tokenFor(clientId: string) {
+  return `header.${Buffer.from(JSON.stringify({ client_id: clientId })).toString('base64url')}.signature`;
+}
+
+async function signIn(token = tokenFor('this-app')) {
   const { POST } = await import('./route');
   const response = await POST(
     new NextRequest('https://app.example/api/auth/valyu/session', {
       method: 'POST',
-      body: JSON.stringify({ valyu_access_token: 'token' }),
+      body: JSON.stringify({ valyu_access_token: token }),
     })
   );
   return { status: response.status, body: await response.json() };
@@ -30,6 +34,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', 'https://db.example');
   vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY', 'key');
+  vi.stubEnv('NEXT_PUBLIC_VALYU_CLIENT_ID', 'this-app');
   vi.stubGlobal('fetch', async () => Response.json({ sub: 's', email: 'Jo@Acme.example' }));
   accounts = [...others, jo];
   admin.listUsers.mockImplementation(async ({ page = 1, perPage = 50 } = {}) => ({
@@ -62,5 +67,12 @@ describe('POST /api/auth/valyu/session', () => {
       return { data: { user: null }, error: { code: 'email_exists', message: 'exists' } };
     });
     expect(await signIn()).toMatchObject({ status: 200, body: { user_id: 'jo' } });
+  });
+
+  it('accepts only tokens issued to this app', async () => {
+    expect((await signIn(tokenFor('another-app'))).status).toBe(401);
+    expect((await signIn('token')).status).toBe(401);
+    expect(admin.listUsers).not.toHaveBeenCalled();
+    expect(admin.generateLink).not.toHaveBeenCalled();
   });
 });
