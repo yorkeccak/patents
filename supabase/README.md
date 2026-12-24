@@ -55,7 +55,7 @@ Run these scripts in order in your Supabase SQL Editor:
 - Run `triggers.sql` first, then `backfill-users.sql` to fix existing users
 
 ### Foreign key constraint errors
-- Run scripts in order: schema.sql → policies.sql → triggers.sql
+- Run scripts in order: schema.sql → policies.sql → triggers.sql → policies.sql again
 - Don't skip any scripts
 
 ### RLS policy blocking access
@@ -107,8 +107,7 @@ The `patent_cache` table stores full patent content to reduce context usage by 9
 - **Performance indexes**: On `session_id`, `expires_at`, and `created_at`
 
 ### RLS Policies
-- **SELECT/UPDATE/DELETE**: Users can only access patents from their own chat sessions
-- **INSERT**: Any authenticated user can cache patents (session ownership validated)
+- Signed-in users can only read and change patents in their own chat sessions
 
 ### Maintenance
 Expired patents are automatically cleaned up every hour via Vercel Cron (configured in `vercel.json`).
