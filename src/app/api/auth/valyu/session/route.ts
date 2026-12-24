@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { createClient } from '@supabase/supabase-js';
+import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 
 /**
  * Valyu OAuth Session Creation
@@ -15,6 +15,23 @@ const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL || '';
 const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
 // Support both VALYU_APP_URL (server) and NEXT_PUBLIC_VALYU_APP_URL (client)
 const VALYU_APP_URL = process.env.VALYU_APP_URL || process.env.NEXT_PUBLIC_VALYU_APP_URL || 'https://platform.valyu.ai';
+
+const USERS_PER_PAGE = 1000;
+
+async function findUserByEmail(supabaseAdmin: SupabaseClient, email: string) {
+  const target = email.toLowerCase();
+  for (let page = 1; ; page++) {
+    const { data, error } = await supabaseAdmin.auth.admin.listUsers({
+      page,
+      perPage: USERS_PER_PAGE,
+    });
+    if (error) throw error;
+
+    const user = data.users.find(u => u.email?.toLowerCase() === target);
+    if (user) return user;
+    if (data.users.length < USERS_PER_PAGE) return null;
+  }
+}
 
 export async function POST(request: NextRequest) {
   try {
@@ -78,28 +95,10 @@ export async function POST(request: NextRequest) {
     });
 
     // 3. Check if user exists
-    const { data: existingUsers, error: listError } = await supabaseAdmin.auth.admin.listUsers();
+    let userId: string | undefined;
+    let existingUser = await findUserByEmail(supabaseAdmin, valyuUser.email);
 
-    let userId: string;
-    const existingUser = existingUsers?.users?.find(u => u.email === valyuUser.email);
-
-    if (existingUser) {
-      // User exists
-      userId = existingUser.id;
-      console.log('[Valyu Session] Found existing user:', userId);
-
-      // Update user metadata with latest Valyu info
-      await supabaseAdmin.auth.admin.updateUserById(userId, {
-        user_metadata: {
-          valyu_sub: valyuUser.sub,
-          full_name: valyuUser.name || valyuUser.given_name,
-          avatar_url: valyuUser.picture,
-          valyu_user_type: valyuUser.valyu_user_type,
-          valyu_organisation_id: valyuUser.valyu_organisation_id,
-          valyu_organisation_name: valyuUser.valyu_organisation_name,
-        },
-      });
-    } else {
+    if (!existingUser) {
       // Create new user
       const { data: newUser, error: createError } = await supabaseAdmin.auth.admin.createUser({
         email: valyuUser.email,
@@ -114,7 +113,12 @@ export async function POST(request: NextRequest) {
         },
       });
 
-      if (createError) {
+      if (createError?.code === 'email_exists') {
+        // Another request may have created the account since the first lookup
+        existingUser = await findUserByEmail(supabaseAdmin, valyuUser.email);
+      }
+
+      if (createError && !existingUser) {
         console.error('[Valyu Session] Failed to create user:', createError);
         return NextResponse.json(
           { error: 'create_user_failed', error_description: createError.message },
@@ -122,8 +126,27 @@ export async function POST(request: NextRequest) {
         );
       }
 
-      userId = newUser.user.id;
-      console.log('[Valyu Session] Created new user:', userId);
+      if (newUser.user) {
+        userId = newUser.user.id;
+        console.log('[Valyu Session] Created new user:', userId);
+      }
+    }
+
+    if (existingUser) {
+      userId = existingUser.id;
+      console.log('[Valyu Session] Found existing user:', userId);
+
+      // Update user metadata with latest Valyu info
+      await supabaseAdmin.auth.admin.updateUserById(userId, {
+        user_metadata: {
+          valyu_sub: valyuUser.sub,
+          full_name: valyuUser.name || valyuUser.given_name,
+          avatar_url: valyuUser.picture,
+          valyu_user_type: valyuUser.valyu_user_type,
+          valyu_organisation_id: valyuUser.valyu_organisation_id,
+          valyu_organisation_name: valyuUser.valyu_organisation_name,
+        },
+      });
     }
 
     // 4. Generate a magic link to create a session
