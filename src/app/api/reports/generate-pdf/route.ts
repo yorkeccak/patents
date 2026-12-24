@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
-import puppeteer, { Browser } from 'puppeteer';
+import puppeteer, { type Browser, type Page } from 'puppeteer';
 import { createClient } from '@/utils/supabase/server';
 import * as db from '@/lib/db';
-import { buildPdfHtmlTemplate } from '@/lib/pdf-utils';
+import { buildPdfHtmlTemplate, escapeHtml } from '@/lib/pdf-utils';
 import { cleanPatentText, preprocessMarkdownText } from '@/lib/markdown-utils';
 import { Citation } from '@/lib/citation-utils';
 import { csvToMarkdownTable, formatCsvForMarkdown, CSVData } from '@/lib/csv-utils';
@@ -137,7 +137,7 @@ export async function POST(request: NextRequest) {
     console.log('[PDF Generation] Total processing time:', totalProcessingTimeMs, 'ms');
 
     // Step 3: Extract chart IDs and CSV IDs from markdown
-    const chartPattern = /!\[.*?\]\(\/api\/charts\/([^\/]+)\/image\)/g;
+    const chartPattern = /!\[.*?\]\(\/api\/charts\/([a-zA-Z0-9-]+)\/image\)/g;
     const chartIds: string[] = [];
     let match;
 
@@ -162,7 +162,7 @@ export async function POST(request: NextRequest) {
     // Replace chart markdown with placeholders
     let markdownWithPlaceholders = processedMarkdown;
     chartIds.forEach(chartId => {
-      // Escape special regex characters in the URL and match any text in the alt text
+      // Match any text in the alt text
       const chartMarkdown = `!\\[.*?\\]\\(\\/api\\/charts\\/${chartId}\\/image\\)`;
       markdownWithPlaceholders = markdownWithPlaceholders.replace(
         new RegExp(chartMarkdown, 'g'),
@@ -234,8 +234,6 @@ export async function POST(request: NextRequest) {
           '--no-sandbox',
           '--disable-setuid-sandbox',
           '--disable-dev-shm-usage',
-          '--disable-web-security',
-          '--disable-features=IsolateOrigins,site-per-process',
         ],
         executablePath: process.env.PUPPETEER_EXECUTABLE_PATH || undefined,
       });
@@ -281,7 +279,7 @@ export async function POST(request: NextRequest) {
       console.log('[PDF Generation] Generating PDF...');
       const page = await browser.newPage();
       await page.emulateMediaType('print');
-      await page.setContent(htmlContent, { waitUntil: 'networkidle0' });
+      await setStaticContent(page, htmlContent);
 
       // Wait for fonts and images to load
       await new Promise(resolve => setTimeout(resolve, 2000));
@@ -335,8 +333,20 @@ export async function POST(request: NextRequest) {
 }
 
 /**
+ * Load HTML that embeds everything it shows, so nothing is fetched or run
+ */
+async function setStaticContent(page: Page, html: string): Promise<void> {
+  await page.setJavaScriptEnabled(false);
+  await page.setRequestInterception(true);
+  page.on('request', (request) => {
+    const action = request.url().startsWith('data:') ? request.continue() : request.abort();
+    action.catch(() => {});
+  });
+  await page.setContent(html, { waitUntil: 'networkidle0', timeout: 30000 });
+}
+
+/**
  * Render a chart as a high-resolution PNG image using Puppeteer
- * by navigating to a standalone HTML page with the chart
  */
 async function renderChartAsImage(
   browser: Browser,
@@ -363,33 +373,11 @@ async function renderChartAsImage(
 
   console.log('[PDF Generation] Chart data parsed:', JSON.stringify(parsedChartData, null, 2).slice(0, 500));
 
-  // Create a standalone HTML page with Recharts loaded from CDN
-  const chartHtml = createRechartsHtml(parsedChartData);
+  const chartHtml = createRechartsHtml(normalizeChartData(parsedChartData));
 
   console.log('[PDF Generation] Chart HTML created, length:', chartHtml.length);
 
   const page = await browser.newPage();
-
-  // Disable web security to allow CDN scripts
-  await page.setBypassCSP(true);
-
-  // Listen to console messages from the page
-  page.on('console', msg => {
-    const type = msg.type();
-    const text = msg.text();
-    if (type === 'error') {
-      console.error('[PDF Generation - Browser Console Error]:', text);
-    } else if (type === 'warn') {
-      console.warn('[PDF Generation - Browser Console Warning]:', text);
-    } else {
-      console.log('[PDF Generation - Browser Console]:', text);
-    }
-  });
-
-  // Listen to page errors
-  page.on('pageerror', (error) => {
-    console.error('[PDF Generation - Page Error]:', error instanceof Error ? error.message : String(error));
-  });
 
   try {
     // Set viewport for proper chart rendering
@@ -401,11 +389,7 @@ async function renderChartAsImage(
 
     console.log('[PDF Generation] Setting page content...');
 
-    // Set HTML content with longer timeout
-    await page.setContent(chartHtml, {
-      waitUntil: 'networkidle0',
-      timeout: 30000
-    });
+    await setStaticContent(page, chartHtml);
 
     console.log('[PDF Generation] Page content set, waiting for render...');
 
@@ -442,15 +426,46 @@ async function renderChartAsImage(
   }
 }
 
+interface ChartSeries {
+  name: string;
+  data: { x: string; y: number }[];
+}
+
+interface PdfChart {
+  chartType: string;
+  title: string;
+  description: string;
+  dataSeries: ChartSeries[];
+}
+
+/**
+ * Read stored chart data as plain text and finite numbers
+ */
+function normalizeChartData(chartData: any): PdfChart {
+  const list = (value: unknown): any[] => (Array.isArray(value) ? value : []);
+
+  return {
+    chartType: String(chartData?.chartType ?? ''),
+    title: String(chartData?.title || 'Chart'),
+    description: String(chartData?.description || ''),
+    dataSeries: list(chartData?.dataSeries).map(series => ({
+      name: String(series?.name ?? ''),
+      data: list(series?.data)
+        .map(point => ({ x: String(point?.x), y: Number(point?.y) }))
+        .filter(point => Number.isFinite(point.y)),
+    })),
+  };
+}
+
 /**
  * Create HTML with pure SVG chart - no external dependencies, no CORS issues
  * This approach is based on the atlas app's proven PDF chart rendering
  */
-function createRechartsHtml(chartData: any): string {
+function createRechartsHtml(chartData: PdfChart): string {
   const logoPath = path.join(process.cwd(), 'public', 'valyu.svg');
   const logoSvg = fs.readFileSync(logoPath, 'utf-8');
 
-  const { chartType, title, description, dataSeries } = chartData;
+  const { title, description } = chartData;
   const colors = ['#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899'];
 
   // Generate SVG chart
@@ -512,8 +527,8 @@ function createRechartsHtml(chartData: any): string {
       <div class="chart-wrapper">
         <div class="chart-header">
           <div>
-            <div class="chart-title">${title || 'Chart'}</div>
-            ${description ? `<div class="chart-description">${description}</div>` : ''}
+            <div class="chart-title">${escapeHtml(title)}</div>
+            ${description ? `<div class="chart-description">${escapeHtml(description)}</div>` : ''}
           </div>
           <div class="logo">${logoSvg}</div>
         </div>
@@ -531,8 +546,8 @@ function createRechartsHtml(chartData: any): string {
  * Generate SVG chart - no external dependencies, renders inline
  * Based on atlas app approach for reliable PDF chart rendering
  */
-function generateSVGChart(chartData: any, colors: string[]): string {
-  const { chartType, dataSeries, xAxisLabel, yAxisLabel } = chartData;
+function generateSVGChart(chartData: PdfChart, colors: string[]): string {
+  const { chartType, dataSeries } = chartData;
 
   const width = 1100;
   const height = 480;
@@ -543,19 +558,21 @@ function generateSVGChart(chartData: any, colors: string[]): string {
   // Collect all data points and find min/max
   const allValues: number[] = [];
   const xLabels: string[] = [];
-  dataSeries?.forEach((series: any) => {
-    series.data?.forEach((point: any) => {
+  dataSeries.forEach(series => {
+    series.data.forEach(point => {
       allValues.push(point.y);
-      if (!xLabels.includes(String(point.x))) {
-        xLabels.push(String(point.x));
+      if (!xLabels.includes(point.x)) {
+        xLabels.push(point.x);
       }
     });
   });
 
-  const maxY = Math.max(...allValues);
+  const maxY = allValues.length > 0 ? Math.max(...allValues) : 0;
   const minY = Math.min(...allValues, 0);
-  const yRange = maxY - minY;
+  const yRange = maxY - minY || 1;
   const yScale = chartHeight / yRange;
+
+  const xSteps = Math.max(xLabels.length - 1, 1);
 
   // Generate chart based on type
   let chartElements = '';
@@ -565,8 +582,8 @@ function generateSVGChart(chartData: any, colors: string[]): string {
     const groupWidth = barWidth * dataSeries.length;
 
     xLabels.forEach((xLabel, xIndex) => {
-      dataSeries.forEach((series: any, seriesIndex: number) => {
-        const point = series.data.find((p: any) => String(p.x) === xLabel);
+      dataSeries.forEach((series, seriesIndex) => {
+        const point = series.data.find(p => p.x === xLabel);
         if (point) {
           const barHeight = (point.y - minY) * yScale;
           const x = padding.left + xIndex * (groupWidth + barWidth) + seriesIndex * barWidth;
@@ -580,12 +597,12 @@ function generateSVGChart(chartData: any, colors: string[]): string {
       });
     });
   } else if (chartType === 'line' || chartType === 'area') {
-    dataSeries?.forEach((series: any, seriesIndex: number) => {
+    dataSeries.forEach((series, seriesIndex) => {
       const points: string[] = [];
       xLabels.forEach((xLabel, xIndex) => {
-        const point = series.data.find((p: any) => String(p.x) === xLabel);
+        const point = series.data.find(p => p.x === xLabel);
         if (point) {
-          const x = padding.left + (xIndex / (xLabels.length - 1)) * chartWidth;
+          const x = padding.left + (xIndex / xSteps) * chartWidth;
           const y = padding.top + chartHeight - (point.y - minY) * yScale;
           points.push(`${x},${y}`);
         }
@@ -639,8 +656,8 @@ function generateSVGChart(chartData: any, colors: string[]): string {
   // X-axis labels
   let xLabelsHtml = '';
   xLabels.forEach((label, index) => {
-    const x = padding.left + (index / (xLabels.length - 1)) * chartWidth;
-    xLabelsHtml += `<text x="${x}" y="${padding.top + chartHeight + 30}" text-anchor="middle" fill="#6b7280" font-size="11">${label}</text>`;
+    const x = padding.left + (index / xSteps) * chartWidth;
+    xLabelsHtml += `<text x="${x}" y="${padding.top + chartHeight + 30}" text-anchor="middle" fill="#6b7280" font-size="11">${escapeHtml(label)}</text>`;
   });
 
   // Legend - centered at bottom
@@ -649,12 +666,12 @@ function generateSVGChart(chartData: any, colors: string[]): string {
   const legendStartX = (width - totalLegendWidth) / 2;
 
   let legend = '';
-  dataSeries?.forEach((series: any, index: number) => {
+  dataSeries.forEach((series, index) => {
     const x = legendStartX + index * legendItemWidth;
     const y = height - 20;
     legend += `
       <rect x="${x}" y="${y - 12}" width="15" height="15" fill="${colors[index % colors.length]}" rx="3"/>
-      <text x="${x + 22}" y="${y}" fill="#6b7280" font-size="13" font-weight="500">${series.name}</text>
+      <text x="${x + 22}" y="${y}" fill="#6b7280" font-size="13" font-weight="500">${escapeHtml(series.name)}</text>
     `;
   });
 
@@ -667,112 +684,6 @@ function generateSVGChart(chartData: any, colors: string[]): string {
       ${xLabelsHtml}
       ${legend}
     </svg>
-  `;
-}
-
-/**
- * Create HTML for standalone chart rendering
- * This loads the chart via iframe from our live Next.js chart endpoint
- */
-function createChartComponentHtml(chartData: any): string {
-  // Read logo
-  const logoPath = path.join(process.cwd(), 'public', 'valyu.svg');
-  const logoSvg = fs.readFileSync(logoPath, 'utf-8');
-
-  // Encode chart data for URL
-  const chartDataEncoded = encodeURIComponent(JSON.stringify(chartData));
-
-  // Use localhost or production URL
-  const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || 'http://localhost:3000';
-
-  return `
-    <!DOCTYPE html>
-    <html>
-    <head>
-      <meta charset="UTF-8">
-      <style>
-        * { margin: 0; padding: 0; box-sizing: border-box; }
-        body {
-          font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-          background: white;
-          padding: 40px;
-        }
-        .chart-wrapper {
-          background: white;
-          border-radius: 16px;
-          padding: 32px;
-        }
-        .header {
-          display: flex;
-          justify-content: space-between;
-          align-items: flex-start;
-          margin-bottom: 24px;
-          padding-bottom: 24px;
-          border-bottom: 2px solid #e5e7eb;
-        }
-        .title-section {
-          flex: 1;
-        }
-        .title {
-          font-size: 24px;
-          font-weight: 700;
-          color: #111827;
-          margin-bottom: 8px;
-        }
-        .description {
-          font-size: 14px;
-          color: #6b7280;
-          line-height: 1.5;
-        }
-        .logo-box {
-          width: 180px;
-          height: 60px;
-          display: flex;
-          align-items: center;
-          justify-center: center;
-          background: #f9fafb;
-          border-radius: 8px;
-          padding: 12px;
-        }
-        .logo-box svg {
-          max-width: 100%;
-          max-height: 100%;
-        }
-        .chart-content {
-          min-height: 500px;
-        }
-        .chart-render {
-          width: 100%;
-          height: 500px;
-        }
-      </style>
-      <script src="https://cdn.jsdelivr.net/npm/recharts@2.10.3/dist/Recharts.js"></script>
-      <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
-      <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
-    </head>
-    <body>
-      <div class="chart-wrapper">
-        <div class="header">
-          <div class="title-section">
-            <div class="title">${chartData.title || 'Chart'}</div>
-            <div class="description">${chartData.description || ''}</div>
-          </div>
-          <div class="logo-box">
-            ${logoSvg}
-          </div>
-        </div>
-        <div class="chart-content">
-          <div id="chart-root" class="chart-render"></div>
-          <script>
-            // Render a simple chart representation
-            const chartData = ${JSON.stringify(chartData)};
-            const root = document.getElementById('chart-root');
-            root.innerHTML = '<div style="background: #f3f4f6; border-radius: 8px; padding: 40px; text-align: center; height: 100%;"><h3 style="color: #374151; margin-bottom: 16px;">' + (chartData.title || 'Chart') + '</h3><p style="color: #6b7280; font-size: 14px;">Chart Type: ' + (chartData.chartType || chartData.type || 'Unknown') + '</p><p style="color: #6b7280; font-size: 14px; margin-top: 8px;">' + ((chartData.dataSeries?.length || 0) + ' data series') + '</p></div>';
-          </script>
-        </div>
-      </div>
-    </body>
-    </html>
   `;
 }
 
