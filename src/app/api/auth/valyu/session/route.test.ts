@@ -13,6 +13,7 @@ const others = Array.from({ length: 1000 }, (_, i) => ({ id: `other-${i}`, email
 const jo = { id: 'jo', email: 'jo@acme.example' };
 
 let accounts: { id: string; email: string }[];
+let userinfo: { email_verified?: unknown };
 
 function tokenFor(clientId: string) {
   return `header.${Buffer.from(JSON.stringify({ client_id: clientId })).toString('base64url')}.signature`;
@@ -35,8 +36,9 @@ beforeEach(() => {
   vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', 'https://db.example');
   vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY', 'key');
   vi.stubEnv('NEXT_PUBLIC_VALYU_CLIENT_ID', 'this-app');
-  vi.stubGlobal('fetch', async () => Response.json({ sub: 's', email: 'Jo@Acme.example' }));
+  vi.stubGlobal('fetch', async () => Response.json({ sub: 's', email: 'Jo@Acme.example', ...userinfo }));
   accounts = [...others, jo];
+  userinfo = { email_verified: true };
   admin.listUsers.mockImplementation(async ({ page = 1, perPage = 50 } = {}) => ({
     data: { users: accounts.slice((page - 1) * perPage, page * perPage) },
     error: null,
@@ -74,5 +76,13 @@ describe('POST /api/auth/valyu/session', () => {
     expect((await signIn('token')).status).toBe(401);
     expect(admin.listUsers).not.toHaveBeenCalled();
     expect(admin.generateLink).not.toHaveBeenCalled();
+  });
+
+  it('accepts only verified emails', async () => {
+    for (const email_verified of [false, undefined, 'true']) {
+      userinfo = { email_verified };
+      expect((await signIn()).status).toBe(403);
+    }
+    expect(admin.listUsers).not.toHaveBeenCalled();
   });
 });
