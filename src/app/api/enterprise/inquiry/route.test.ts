@@ -85,6 +85,12 @@ describe('POST /api/enterprise/inquiry', () => {
     expect(send).not.toHaveBeenCalled();
   });
 
+  it('reports a failure when the email service refuses the message', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    send.mockResolvedValue({ data: null, error: { name: 'application_error', message: 'unavailable' } });
+    expect((await submit(inquiry)).status).toBe(500);
+  });
+
   it('limits repeat enquiries from one address but not from others', async () => {
     for (let i = 0; i < 5; i++) expect((await submit(inquiry)).status).toBe(200);
     expect((await submit(inquiry)).status).toBe(429);

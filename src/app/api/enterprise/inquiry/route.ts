@@ -96,13 +96,14 @@ export async function POST(req: NextRequest) {
     });
 
     // Send email to Valyu team
-    await resend.emails.send({
+    const { error: sendError } = await resend.emails.send({
       from: 'Bio Enterprise <support@valyu.ai>',
       to: ENTERPRISE_RECIPIENTS,
       replyTo: contactEmail,
       subject: `🏢 Enterprise Inquiry from Bio - ${companyName}`,
       html: emailHtml
     });
+    if (sendError) throw sendError;
 
     // Track event in PostHog if available
     if (typeof window !== 'undefined' && (window as any).posthog) {

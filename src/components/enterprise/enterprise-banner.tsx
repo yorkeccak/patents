@@ -15,7 +15,7 @@ export function EnterpriseBanner() {
   return (
     <>
       {/* Subtle top-right banner */}
-      <div className="fixed top-6 right-6 z-40 max-w-xs">
+      <div className="fixed top-6 right-6 z-40 hidden max-w-xs md:block">
         <div className="bg-card border border-border rounded-lg shadow-lg p-3">
           <div className="flex items-start gap-2.5">
             <div className="flex-shrink-0 w-8 h-8 bg-muted rounded-lg flex items-center justify-center">
