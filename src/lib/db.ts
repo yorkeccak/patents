@@ -107,6 +107,16 @@ export async function getChatSession(sessionId: string, userId: string) {
   return { data, error };
 }
 
+// Returns the session id only if that session exists and belongs to the user.
+export async function getOwnedSessionId(
+  sessionId: unknown,
+  userId: string | undefined
+): Promise<string | null> {
+  if (!userId || typeof sessionId !== "string" || !sessionId) return null;
+  const { data } = await getChatSession(sessionId, userId);
+  return data?.id ?? null;
+}
+
 export async function createChatSession(session: {
   id: string;
   user_id: string;
@@ -344,7 +354,7 @@ export async function createChart(chart: {
   id: string;
   user_id?: string;
   anonymous_id?: string;
-  session_id: string;
+  session_id: string | null;
   chart_data: any;
 }) {
   if (isDevelopmentMode()) {
@@ -353,7 +363,7 @@ export async function createChart(chart: {
       id: chart.id,
       userId: chart.user_id || null,
       anonymousId: chart.anonymous_id || null,
-      sessionId: chart.session_id,
+      sessionId: chart.session_id ?? '', // NOT NULL in the local database
       chartData: JSON.stringify(chart.chart_data),
     });
     return { error: null };
@@ -384,7 +394,7 @@ export async function createCSV(csv: {
   id: string;
   user_id?: string;
   anonymous_id?: string;
-  session_id: string;
+  session_id: string | null;
   title: string;
   description?: string;
   headers: string[];
@@ -396,7 +406,7 @@ export async function createCSV(csv: {
       id: csv.id,
       userId: csv.user_id || null,
       anonymousId: csv.anonymous_id || null,
-      sessionId: csv.session_id,
+      sessionId: csv.session_id ?? '', // NOT NULL in the local database
       title: csv.title,
       description: csv.description || null,
       headers: JSON.stringify(csv.headers),

@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { INQUIRY_MAX_LENGTH } from '@/lib/enterprise-inquiry-limits';
 import { Building2, Check, Loader2, ExternalLink } from 'lucide-react';
 
 interface EnterpriseContactModalProps {
@@ -177,6 +178,7 @@ export function EnterpriseContactModal({ open, onClose }: EnterpriseContactModal
                       type="text"
                       id="companyName"
                       name="companyName"
+                      maxLength={INQUIRY_MAX_LENGTH.companyName}
                       value={formData.companyName}
                       onChange={handleChange}
                       placeholder="Acme Corp"
@@ -231,6 +233,7 @@ export function EnterpriseContactModal({ open, onClose }: EnterpriseContactModal
                       type="text"
                       id="contactName"
                       name="contactName"
+                      maxLength={INQUIRY_MAX_LENGTH.contactName}
                       value={formData.contactName}
                       onChange={handleChange}
                       placeholder="John Doe"
@@ -247,6 +250,7 @@ export function EnterpriseContactModal({ open, onClose }: EnterpriseContactModal
                         type="email"
                         id="contactEmail"
                         name="contactEmail"
+                        maxLength={INQUIRY_MAX_LENGTH.contactEmail}
                         value={formData.contactEmail}
                         onChange={handleChange}
                         placeholder="john@acme.com"
@@ -262,6 +266,7 @@ export function EnterpriseContactModal({ open, onClose }: EnterpriseContactModal
                         type="text"
                         id="jobTitle"
                         name="jobTitle"
+                        maxLength={INQUIRY_MAX_LENGTH.jobTitle}
                         value={formData.jobTitle}
                         onChange={handleChange}
                         placeholder="VP of Research"
@@ -279,6 +284,7 @@ export function EnterpriseContactModal({ open, onClose }: EnterpriseContactModal
                   <Textarea
                     id="useCase"
                     name="useCase"
+                    maxLength={INQUIRY_MAX_LENGTH.useCase}
                     value={formData.useCase}
                     onChange={handleChange}
                     rows={4}

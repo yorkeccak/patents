@@ -215,6 +215,9 @@ export async function POST(req: Request) {
       };
     };
 
+    // Charts and CSVs are only linked to a session the user owns
+    const ownedSessionId = await db.getOwnedSessionId(sessionId, user?.id);
+
     const result = streamText({
       model: selectedModel as any,
       messages: await convertToModelMessages(messages),
@@ -231,6 +234,7 @@ export async function POST(req: Request) {
       experimental_context: {
         userId: user?.id,
         sessionId,
+        ownedSessionId,
         valyuAccessToken,
       },
       providerOptions,
