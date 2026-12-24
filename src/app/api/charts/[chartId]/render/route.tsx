@@ -1,6 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { createClient } from '@/utils/supabase/server';
-import { ImageResponse } from 'next/og';
+import * as db from '@/lib/db';
+
+function escapeHtml(value: unknown): string {
+  return String(value)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
 
 /**
  * GET /api/charts/[chartId]/render
@@ -13,14 +21,8 @@ export async function GET(
   try {
     const { chartId } = await params;
 
-    const supabase = await createClient();
-
     // Fetch chart data
-    const { data: chartData, error } = await supabase
-      .from('charts')
-      .select('chart_data')
-      .eq('id', chartId)
-      .single();
+    const { data: chartData, error } = await db.getChart(chartId);
 
     if (error || !chartData) {
       return new NextResponse('Chart not found', { status: 404 });
@@ -94,14 +96,14 @@ export async function GET(
         <body>
           <div class="chart-container">
             <div class="chart-header">
-              <div class="chart-title">${parsedChartData.title || 'Chart'}</div>
-              ${parsedChartData.description ? `<div class="chart-description">${parsedChartData.description}</div>` : ''}
+              <div class="chart-title">${escapeHtml(parsedChartData.title || 'Chart')}</div>
+              ${parsedChartData.description ? `<div class="chart-description">${escapeHtml(parsedChartData.description)}</div>` : ''}
             </div>
             <div class="chart-placeholder">
-              <div class="placeholder-title">${parsedChartData.chartType || parsedChartData.type || 'Chart'}</div>
+              <div class="placeholder-title">${escapeHtml(parsedChartData.chartType || parsedChartData.type || 'Chart')}</div>
               <div class="placeholder-subtitle">
-                ${parsedChartData.dataSeries?.length || 0} data series •
-                ${parsedChartData.dataSeries?.[0]?.data?.length || 0} data points
+                ${escapeHtml(parsedChartData.dataSeries?.length || 0)} data series •
+                ${escapeHtml(parsedChartData.dataSeries?.[0]?.data?.length || 0)} data points
               </div>
             </div>
           </div>
